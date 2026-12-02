@@ -344,6 +344,41 @@ test('知道了 puts an unseen card away on every board, until that conversation
   expect(await drawn($)).toContain('好了')
 })
 
+test('全部知道了 on the heading puts away every unseen card at once, once there are two', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const w = world(on, $, {
+    'conv:local_a': entry('local_a', { phase: 'done', since: NOW - 5 * MINUTE, answer: '修好了', outcome: 'answered', isSeen: false }),
+    'conv:local_r': entry('local_r', { phase: 'running', since: NOW - MINUTE, turnAt: NOW - MINUTE, doing: '執行 npm test' }),
+  })
+  w.sessions = [
+    { sessionId: 'local_a', title: '修 bug', cwd: CWD, link: link('local_a'), isRunning: false },
+    { sessionId: 'local_b', title: '寫文件', cwd: CWD, link: link('local_b'), isRunning: false },
+    { sessionId: 'local_r', title: '跑測試', cwd: CWD, link: link('local_r'), isRunning: true },
+  ]
+  await $.session.start(START)
+  await clock.settle()
+
+  // One unseen card has its own button: the heading has none.
+  let ui = await $.ui.mount({ plugin: 'convo-board', surface: 'desktop', component: 'Pane', props: PANE_PROPS as never, requestId: PANE })
+  expect(textOf(await ui.drawn())).toContain('修好了')
+  expect(await ui.find({ key: 'ok-all' })).toBeUndefined()
+  await ui.unmount()
+
+  w.kept.set('conv:local_b', entry('local_b', { phase: 'done', since: NOW, answer: '寫完了', outcome: 'failed', isSeen: false }))
+  await clock.advance(5000)
+  ui = await $.ui.mount({ plugin: 'convo-board', surface: 'desktop', component: 'Pane', props: PANE_PROPS as never, requestId: PANE })
+  expect(textOf(await ui.drawn())).toContain('跑完沒看 2')
+  await ui.press({ key: 'ok-all' })
+  const text = textOf(await ui.drawn())
+  expect(text).not.toContain('修好了')
+  expect(text).not.toContain('寫完了')
+  expect(text).not.toContain('跑完沒看')
+  // What runs stays: it has not ended to be seen.
+  expect(text).toContain('跑測試')
+  expect(w.kept.has('seen:local_r')).toBe(false)
+  await ui.unmount()
+})
+
 const BAND_PROPS = { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 100 } as const
 
 test('a closed board leaves a button above the prompt while a conversation waits on the person or ended unseen', async ($, on) => {

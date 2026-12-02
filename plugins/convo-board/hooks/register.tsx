@@ -16,6 +16,10 @@ const SEEN = 'seen:'
 const GO = 'go:'
 const PEEK = 'peek:'
 const OK = 'ok:'
+// The button that puts away every unseen card at once, on the section's heading.
+const OK_ALL = 'ok-all'
+// The heading's button shows from this many unseen cards: one has its own.
+const OK_ALL_MIN = 2
 // The band's button that opens the board, on the desktop.
 const BOARD = 'board'
 // The desktop's own tools: who this conversation is, and every conversation it keeps.
@@ -305,10 +309,17 @@ function togglePeek($: EngineInterface, id: string): Promise<unknown> {
   return update($, openAtom, open => ({ ...open, [id]: open[id] !== true }))
 }
 
-// Put away: the row leaves every board, until that conversation ends a turn again.
-async function putAway($: EngineInterface, id: string): Promise<void> {
-  await $.store.set(`${SEEN}${id}`, await $.clock.now())
+// Put away: the rows leave every board, until each conversation ends a turn again.
+async function putAway($: EngineInterface, ids: readonly string[]): Promise<void> {
+  const now = await $.clock.now()
+  for (const id of ids) await $.store.set(`${SEEN}${id}`, now)
   await refresh($, true)
+}
+
+// Every unseen card the board shows now; one that ended since it was drawn is not the person's to have seen.
+async function putAwayAll($: EngineInterface): Promise<void> {
+  const rows = (await read($, viewAtom))?.rows ?? []
+  await putAway($, rows.filter(row => row.section === 'unseen').map(row => row.id))
 }
 
 export const register: Register = on => {
@@ -541,7 +552,7 @@ export const register: Register = on => {
         ...(row.answer === null
           ? []
           : [<Button key={`${PEEK}${id}`} label={isOpen ? '收起' : '看結果'} onPress={() => void togglePeek($, id)} />]),
-        ...(row.section !== 'unseen' ? [] : [<Button key={`${OK}${id}`} label="知道了" onPress={() => void putAway($, id)} />]),
+        ...(row.section !== 'unseen' ? [] : [<Button key={`${OK}${id}`} label="知道了" onPress={() => void putAway($, [id])} />]),
       ]
       // A card: the project and how long on top, then the title, what it does, and what the person said.
       return (
@@ -581,7 +592,12 @@ export const register: Register = on => {
             ? []
             : [
                 <Box key={`section:${section}`} flexDirection="column">
-                  <Text bold color={SECTION_COLOR[section]}>{`${SECTION_LABEL[section]} ${rows.length}`}</Text>
+                  <Box flexDirection="row" justifyContent="space-between" columnGap={1}>
+                    <Text bold color={SECTION_COLOR[section]}>{`${SECTION_LABEL[section]} ${rows.length}`}</Text>
+                    {section === 'unseen' && rows.length >= OK_ALL_MIN && (
+                      <Button key={OK_ALL} label="全部知道了" onPress={() => void putAwayAll($)} />
+                    )}
+                  </Box>
                   {rows.map(drawRow)}
                 </Box>,
               ]
